@@ -1,36 +1,103 @@
-# This is a basic workflow to help you get started with Actions
 
-name: CI
+name: Piano APK bauen
 
-# Controls when the workflow will run
 on:
-  # Triggers the workflow on push or pull request events but only for the "main" branch
-  push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
-
-  # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+permissions:
+  contents: read
+
 jobs:
-  # This workflow contains a single job called "build"
   build:
-    # The type of runner that the job will run on
     runs-on: ubuntu-latest
 
-    # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v4
+      - name: Quellcode herunterladen
+        uses: actions/checkout@v4
 
-      # Runs a single command using the runners shell
-      - name: Run a one-line script
-        run: echo Hello, world!
+      - name: Java einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
-      # Runs a set of commands using the runners shell
-      - name: Run a multi-line script
+      - name: Gradle einrichten
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Android-Projektstruktur erstellen
+        shell: bash
         run: |
-          echo Add other actions to build,
-          echo test, and deploy your project.
+          set -e
+
+          test -f settings.gradle.kts
+          test -f "build.gradle (1).kts"
+          test -f AndroidManifest.xml
+
+          mkdir -p app/src/main/java
+          mkdir -p app/src/test/java
+
+          for file in *.kt; do
+            [ -f "$file" ] || continue
+
+            case "$file" in
+              *Test.kt) continue ;;
+            esac
+
+            package_name=$(sed -n 's/^package[[:space:]]*//p' "$file" | head -n 1 | tr -d '\r')
+
+            if [ -z "$package_name" ]; then
+              echo "Paket fehlt in $file"
+              exit 1
+            fi
+
+            target="app/src/main/java/${package_name//./\/}"
+            mkdir -p "$target"
+            cp "$file" "$target/"
+          done
+
+          for file in *Test.kt; do
+            [ -f "$file" ] || continue
+
+            package_name=$(sed -n 's/^package[[:space:]]*//p' "$file" | head -n 1 | tr -d '\r')
+
+            if [ -z "$package_name" ]; then
+              echo "Paket fehlt in Testdatei $file"
+              exit 1
+            fi
+
+            target="app/src/test/java/${package_name//./\/}"
+            mkdir -p "$target"
+            cp "$file" "$target/"
+          done
+
+          cp AndroidManifest.xml app/src/main/AndroidManifest.xml
+          cp "build.gradle (1).kts" app/build.gradle.kts
+
+          echo "Android-Projektstruktur wurde erstellt."
+
+      - name: Debug-APK bauen
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: APK hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: Piano-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Unit-Tests
+        continue-on-error: true
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Testbericht hochladen
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Testbericht
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
