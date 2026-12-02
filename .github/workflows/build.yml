@@ -38,6 +38,7 @@ jobs:
           test -f settings.gradle.kts
           test -f "build.gradle (1).kts"
           test -f AndroidManifest.xml
+          test -f SettingsRepository.kt
 
           mkdir -p app/src/main/java
           mkdir -p app/src/test/java
@@ -76,10 +77,27 @@ jobs:
             cp "$file" "$target/"
           done
 
+          mkdir -p app/src/main/java/de/pianoflow/data
+          cp SettingsRepository.kt app/src/main/java/de/pianoflow/data/SettingsRepository.kt
+
+          grep -q 'enum class DisplayMode' app/src/main/java/de/pianoflow/data/SettingsRepository.kt
+
+          for file in \
+            app/src/main/java/de/pianoflow/ui/learn/LearnScreen.kt \
+            app/src/main/java/de/pianoflow/ui/settings/SettingsScreen.kt \
+            app/src/main/java/de/pianoflow/ui/song/SongScreen.kt
+          do
+            if [ -f "$file" ]; then
+              grep -q '^import de.pianoflow.data.DisplayMode$' "$file" || \
+                sed -i '/^package /a import de.pianoflow.data.DisplayMode' "$file"
+            fi
+          done
+
           cp AndroidManifest.xml app/src/main/AndroidManifest.xml
           cp "build.gradle (1).kts" app/build.gradle.kts
 
           echo "Android-Projektstruktur wurde erstellt."
+          echo "DisplayMode wurde gefunden und importiert."
 
       - name: Debug-APK bauen
         run: gradle :app:assembleDebug --stacktrace
